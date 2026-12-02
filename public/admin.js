@@ -1,4 +1,5 @@
 const $ = s => document.querySelector(s);
+const LIM = [200, 200, 200, 200, 200, 999999, 999]; // เพดานแต่ละช่อง: กิจกรรม 5 ช่อง, PPV, Scandinavia
 const HIGH = 100; // จำนวนต่อกิจกรรมที่ถือว่าสูงผิดปกติ (แจ้งเตือนให้ตรวจ)
 let rows = [], editSub = null;
 
@@ -38,9 +39,9 @@ function draw() {
     if (aboCount[r.abo4] > 1) flags.push("ABO ซ้ำ");
     const tr = document.createElement("tr"); if (flags.length) tr.className = "flag";
     cell(tr, i + 1, "n"); cell(tr, r.nickname); cell(tr, r.abo4);
-    const vals = [r.c1, r.c2, r.c3, r.c4, r.c5], td = document.createElement("td"); td.style.display = "flex"; td.style.gap = "6px";
+    const vals = [r.c1, r.c2, r.c3, r.c4, r.c5, r.ppv, r.scan], td = document.createElement("td"); td.style.display = "flex"; td.style.gap = "6px";
     if (r.id === editSub) {
-      const ins = vals.map(v => { const t = document.createElement("td"), inp = document.createElement("input"); inp.type = "number"; inp.min = 0; inp.max = 200; inp.step = 1; inp.value = v; inp.style.minWidth = "70px"; t.className = "n"; t.appendChild(inp); tr.appendChild(t); return inp; });
+      const ins = vals.map((v, k) => { const t = document.createElement("td"), inp = document.createElement("input"); inp.type = "number"; inp.min = 0; inp.max = LIM[k]; inp.step = 1; inp.value = v; inp.style.minWidth = "70px"; t.className = "n"; t.appendChild(inp); tr.appendChild(t); return inp; });
       cell(tr, "(คำนวณใหม่)", "n"); cell(tr, new Date(r.created_at).toLocaleString("th-TH")); cell(tr, flags.join(", "));
       const ok = document.createElement("button"), no = document.createElement("button");
       ok.className = "sm"; ok.textContent = "บันทึก"; no.className = "sm sec"; no.textContent = "ยกเลิก";
@@ -59,8 +60,8 @@ function draw() {
 }
 async function saveSub(r, c) {
   $("#derr").textContent = "";
-  if (!c.every(x => Number.isInteger(x) && x >= 0 && x <= 200)) { $("#derr").textContent = "ต้องเป็นจำนวนเต็ม 0-200 ทุกช่อง"; return; }
-  try { await call("PUT", "/api/admin/submission/" + encodeURIComponent(r.id), {c}); editSub = null; await load(); }
+  if (!c.every((x, k) => Number.isInteger(x) && x >= 0 && x <= LIM[k])) { $("#derr").textContent = "ต้องเป็นจำนวนเต็ม (กิจกรรม 0-200, PPV 0-999999, Scandinavia 0-999)"; return; }
+  try { await call("PUT", "/api/admin/submission/" + encodeURIComponent(r.id), {c: c.slice(0, 5), ppv: c[5], scan: c[6]}); editSub = null; await load(); }
   catch (e) { if (e.message !== "401") $("#derr").textContent = "บันทึกไม่สำเร็จ"; }
 }
 async function del(r) {
@@ -69,8 +70,8 @@ async function del(r) {
 }
 $("#csv").onclick = () => {
   const safe = v => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const head = ["อันดับ","ชื่อเล่น","ABO","เพิ่มรายชื่อ","เข้าเรื่อง","BM+OPP","Begin","Center","รวม","เวลาส่ง"];
-  const lines = [head.map(safe).join(",")].concat(rows.map((r, i) => [i + 1, r.nickname, r.abo4, r.c1, r.c2, r.c3, r.c4, r.c5, r.total, r.created_at].map(safe).join(",")));
+  const head = ["อันดับ","ชื่อเล่น","ABO","เพิ่มรายชื่อ","เข้าเรื่อง","BM+OPP","Begin","Center","PPV","Scandinavia","รวม","เวลาส่ง"];
+  const lines = [head.map(safe).join(",")].concat(rows.map((r, i) => [i + 1, r.nickname, r.abo4, r.c1, r.c2, r.c3, r.c4, r.c5, r.ppv, r.scan, r.total, r.created_at].map(safe).join(",")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], {type:"text/csv;charset=utf-8"}));
   a.download = "scores.csv"; a.click(); URL.revokeObjectURL(a.href);

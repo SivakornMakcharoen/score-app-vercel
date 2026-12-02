@@ -3,7 +3,14 @@ const MAX = 200, KEY = "score_state_v1";
 const $ = s => document.querySelector(s), app = $("#app"), modal = $("#modal");
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const score = c => c.reduce((a, n, i) => a + n * ACTS[i][1], 0);
-const fresh = () => ({step:1, nick:"", abo:"", c:[0,0,0,0,0], done:null});
+const fresh = () => ({step:1, nick:"", abo:"", c:[0,0,0,0,0], ppv:"", scan:"", done:null});
+const PPV_MAX = 999999, SCAN_MAX = 999, SCAN_PTS = 10;
+const PPV_T = [[50000,100],[30000,50],[24000,35],[20000,30],[15000,25],[12000,20],[9000,15],[6000,10],[3000,5],[600,1]]; // ต้องตรงกับ CASE ใน lib/db.js
+const ppvPts = v => { const t = PPV_T.find(x => v >= x[0]); return t ? t[1] : 0; };
+const xp = v => Math.min(PPV_MAX, Math.max(0, parseInt(v, 10) || 0)); // ว่าง = 0
+const xs = v => Math.min(SCAN_MAX, Math.max(0, parseInt(v, 10) || 0));
+const fmt = n => Number(n).toLocaleString("en-US");
+const total = () => score(S.c) + ppvPts(xp(S.ppv)) + xs(S.scan) * SCAN_PTS;
 let S = fresh(); try { localStorage.removeItem(KEY); } catch (e) {} // ไม่จำสถานะข้าม refresh: เปิดหน้าใหม่เริ่มขั้นแรกเสมอ
 if (!Array.isArray(S.c) || S.c.length !== 5) S.c = [0,0,0,0,0];
 const save = () => {}; // ไม่เก็บข้อมูลไว้ในเบราว์เซอร์
@@ -62,25 +69,32 @@ function p3() {
      <button class="rb" data-i="${i}" data-d="1" aria-label="เพิ่ม ${a[0]}">+</button>
      <button class="rb" data-i="${i}" data-d="-1" aria-label="ลด ${a[0]}">−</button>
      <input class="num" id="n${i}" readonly value="${S.c[i]}" aria-label="จำนวน ${a[0]}"></div>`).join("") +
-    `<p class="tot">คะแนนรวมเบื้องต้น <b id="tot">${score(S.c)}</b></p><p class="err" id="err"></p>
+    [["PPV", "ppv", 6, `<small id="ppvp">= ${ppvPts(xp(S.ppv))} คะแนน</small>`], ["Scandinavia", "scan", 3, `<small>(${SCAN_PTS} คะแนน/1 จำนวน)</small>`]].map(x =>
+    `<div class="row"><label class="lbl" for="${x[1]}" style="margin:0">${x[0]}${x[3]}</label>
+     <input class="num" id="${x[1]}" type="text" inputmode="numeric" maxlength="${x[2]}" placeholder="0" autocomplete="off" style="width:96px" value="${esc(S[x[1]])}"></div>`).join("") +
+    `<p class="tot">คะแนนรวมเบื้องต้น <b id="tot">${total()}</b></p><p class="err" id="err"></p>
      <button class="btn" id="sub">SUBMIT</button></section>`;
   app.querySelectorAll(".rb").forEach(b => b.onclick = () => {
     const i = +b.dataset.i; S.c[i] = Math.min(MAX, Math.max(0, S.c[i] + +b.dataset.d));
-    $("#n" + i).value = S.c[i]; $("#tot").textContent = score(S.c); save();
+    $("#n" + i).value = S.c[i]; $("#tot").textContent = total(); save();
+  });
+  ["ppv", "scan"].forEach(k => $("#" + k).oninput = e => {
+    e.target.value = e.target.value.replace(/\D/g, ""); S[k] = e.target.value;
+    $("#ppvp").textContent = "= " + ppvPts(xp(S.ppv)) + " คะแนน"; $("#tot").textContent = total();
   });
   $("#sub").onclick = confirmBox;
 }
 
 function confirmBox() {
   modal.innerHTML = `<div class="card" role="dialog" aria-modal="true"><h2>ยืนยันการส่งข้อมูล</h2>
-    <p><b>${esc(S.nick)}</b> (ABO ${esc(S.abo)})<br>คะแนนรวม <b>${score(S.c)}</b></p>
+    <p><b>${esc(S.nick)}</b> (ABO ${esc(S.abo)})<br>คะแนนรวม <b>${total()}</b><br>PPV <b>${fmt(xp(S.ppv))}</b> (${ppvPts(xp(S.ppv))} คะแนน) · Scandinavia <b>${xs(S.scan)}</b> (${xs(S.scan) * SCAN_PTS} คะแนน)</p>
     <p class="warn">ส่งแล้ว <b>แก้ไขหรือส่งซ้ำไม่ได้</b> ตรวจสอบให้แน่ใจก่อนกดยืนยัน</p><p class="err" id="merr"></p>
     <div class="btns"><button class="btn ghost" id="no">ยกเลิก</button><button class="btn" id="yes">ยืนยัน</button></div></div>`;
   modal.hidden = false; $("#no").focus();
   $("#no").onclick = () => modal.hidden = true;
   $("#yes").onclick = async () => {
     busy(true);
-    try { S.done = await api("/api/submit", {nick:S.nick, abo:S.abo, c:S.c}); S.c = [0,0,0,0,0]; save(); modal.hidden = true; render(); }
+    try { S.done = await api("/api/submit", {nick:S.nick, abo:S.abo, c:S.c, ppv:xp(S.ppv), scan:xs(S.scan)}); S.c = [0,0,0,0,0]; S.ppv = S.scan = ""; save(); modal.hidden = true; render(); }
     catch (e) {
       if (String(e.message).includes("duplicate")) { try { S.done = await api("/api/me", {nick:S.nick, abo:S.abo}); save(); modal.hidden = true; return render(); } catch (x) {} }
       busy(false); $("#merr").textContent = msg(e);
@@ -92,7 +106,8 @@ function p4() {
   const d = S.done;
   app.innerHTML = `<section class="card center"><div class="ok">✓</div><h2>บันทึกเรียบร้อยแล้ว</h2><p>${esc(S.nick)}</p>
     <p class="big">คะแนนรวมทั้งหมด <b>${Number(d.total)}</b></p>
-    <table>${ACTS.map((a, i) => `<tr><td>${a[0]}</td><td>${Number(d.c[i])} × ${a[1]}</td><td>${Number(d.c[i]) * a[1]}</td></tr>`).join("")}</table>
+    <table>${ACTS.map((a, i) => `<tr><td>${a[0]}</td><td>${Number(d.c[i])} × ${a[1]}</td><td>${Number(d.c[i]) * a[1]}</td></tr>`).join("")}
+      <tr><td>PPV</td><td>${fmt(Number(d.ppv) || 0)}</td><td>${Number(d.ppv_pts) || 0}</td></tr><tr><td>Scandinavia</td><td>${Number(d.scan) || 0} × ${SCAN_PTS}</td><td>${(Number(d.scan) || 0) * SCAN_PTS}</td></tr></table>
     <p class="note">คุณกรอกได้ครั้งเดียว ไม่สามารถแก้ไขหรือส่งซ้ำได้</p></section>`;
 }
 render();

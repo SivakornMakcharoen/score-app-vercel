@@ -13,7 +13,10 @@ const cleanNick = s => typeof s === 'string' ? s.trim().normalize('NFC') : '';
 const nickOk = n => { const len = [...n].length; return len >= 1 && len <= 20 && !/[<>&"\u0000-\u001f]/.test(n); };
 const aboOk = a => typeof a === 'string' && /^\d{4}$/.test(a);
 const cOk = c => Array.isArray(c) && c.length === 5 && c.every(x => Number.isInteger(x) && x >= 0 && x <= MAX);
-const result = r => r && { total: r.total, c: [r.c1, r.c2, r.c3, r.c4, r.c5] };
+const nOk = (x, m) => Number.isInteger(x) && x >= 0 && x <= m;
+const PPV_MAX = 999999, SCAN_MAX = 999;
+const result = r => r && { total: r.total, c: [r.c1, r.c2, r.c3, r.c4, r.c5], ppv: r.ppv, scan: r.scan,
+  ppv_pts: r.total - (r.c1 + r.c2 * 2 + r.c3 * 10 + r.c4 * 30 + r.c5 * 50) - r.scan * 10 }; // คะแนน PPV = ส่วนที่เหลือจากยอดรวมใน DB
 const isUnique = e => e && e.code === '23505';
 
 function send(res, code, obj, extra = {}) {
@@ -80,9 +83,9 @@ module.exports = async function handler(req, res) {
 
     if (m === 'POST' && url === '/api/submit') {
       const b = body(req), n = cleanNick(b.nick);
-      if (!nickOk(n) || !aboOk(b.abo) || !cOk(b.c)) return send(res, 400, { error: 'invalid' });
+      if (!nickOk(n) || !aboOk(b.abo) || !cOk(b.c) || !nOk(b.ppv, PPV_MAX) || !nOk(b.scan, SCAN_MAX)) return send(res, 400, { error: 'invalid' });
       try {
-        const r = await query('insert into submissions(nickname,abo4,c1,c2,c3,c4,c5) values($1,$2,$3,$4,$5,$6,$7) returning *', [n, b.abo, ...b.c]);
+        const r = await query('insert into submissions(nickname,abo4,c1,c2,c3,c4,c5,ppv,scan) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *', [n, b.abo, ...b.c, b.ppv, b.scan]);
         return send(res, 200, result(r.rows[0]));
       } catch (e) {
         if (isUnique(e)) return send(res, 409, { error: 'duplicate' });
@@ -123,8 +126,8 @@ module.exports = async function handler(req, res) {
     if (sub && m === 'DELETE') { await query('delete from submissions where id = $1', [+sub[1]]); return send(res, 200, { ok: true }); }
     if (sub && m === 'PUT') { // แก้จำนวนแต่ละกิจกรรม (total คำนวณใหม่เอง)
       const b = body(req);
-      if (!cOk(b.c)) return send(res, 400, { error: 'invalid' });
-      const r = await query('update submissions set c1=$1,c2=$2,c3=$3,c4=$4,c5=$5 where id = $6', [...b.c, +sub[1]]);
+      if (!cOk(b.c) || !nOk(b.ppv, PPV_MAX) || !nOk(b.scan, SCAN_MAX)) return send(res, 400, { error: 'invalid' });
+      const r = await query('update submissions set c1=$1,c2=$2,c3=$3,c4=$4,c5=$5,ppv=$6,scan=$7 where id = $8', [...b.c, b.ppv, b.scan, +sub[1]]);
       return send(res, 200, { ok: r.rowCount > 0 });
     }
     return send(res, 404, { error: 'not_found' });
