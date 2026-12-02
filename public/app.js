@@ -19,7 +19,7 @@ const err = t => { const e = $("#err"); if (e) e.textContent = t; };
 const busy = x => document.querySelectorAll(".btn").forEach(b => b.disabled = x);
 const msg = e => {
   const m = String(e && e.message || e);
-  if (m.includes("duplicate")) return "ชื่อเล่นและรหัส ABO นี้ส่งข้อมูลไปแล้ว ไม่สามารถส่งซ้ำได้";
+  if (m.includes("duplicate")) return "รหัส ABO นี้ส่งข้อมูลไปแล้ว ไม่สามารถส่งซ้ำได้";
   if (m.includes("not_allowed")) return "ไม่พบชื่อเล่นและรหัส ABO นี้ในรายชื่อผู้มีสิทธิ์ ตรวจสอบอีกครั้งหรือติดต่อผู้จัดงาน";
   if (m.includes("rate")) return "ส่งถี่เกินไป รอสักครู่แล้วลองใหม่";
   if (m.includes("invalid")) return "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง";
@@ -57,7 +57,7 @@ function p2() {
     if (!n || n.length > 20 || /[<>&"]/.test(n)) return err("กรอกชื่อเล่นไม่เกิน 20 ตัวอักษร และห้ามใช้เครื่องหมาย < > & \"");
     if (!/^\d{4}$/.test(a)) return err("รหัส ABO ต้องเป็นตัวเลข 4 หลัก");
     S.nick = n; S.abo = a; save(); busy(true);
-    try { const r = await api("/api/me", {nick:n, abo:a}); if (r) { S.done = r; save(); return render(); } go(3); }
+    try { const r = await api("/api/me", {nick:n, abo:a}); if (r && r.taken) { busy(false); return err(msg(new Error("duplicate"))); } if (r) { S.done = r; save(); return render(); } go(3); }
     catch (e) { busy(false); err(msg(e)); }
   };
 }
@@ -96,7 +96,7 @@ function confirmBox() {
     busy(true);
     try { S.done = await api("/api/submit", {nick:S.nick, abo:S.abo, c:S.c, ppv:xp(S.ppv), scan:xs(S.scan)}); S.c = [0,0,0,0,0]; S.ppv = S.scan = ""; save(); modal.hidden = true; render(); }
     catch (e) {
-      if (String(e.message).includes("duplicate")) { try { S.done = await api("/api/me", {nick:S.nick, abo:S.abo}); save(); modal.hidden = true; return render(); } catch (x) {} }
+      if (String(e.message).includes("duplicate")) { try { const r = await api("/api/me", {nick:S.nick, abo:S.abo}); if (r && !r.taken) { S.done = r; save(); modal.hidden = true; return render(); } } catch (x) {} }
       busy(false); $("#merr").textContent = msg(e);
     }
   };

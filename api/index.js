@@ -95,8 +95,10 @@ module.exports = async function handler(req, res) {
     if (m === 'POST' && url === '/api/me') {
       const b = body(req), n = cleanNick(b.nick);
       if (!nickOk(n) || !aboOk(b.abo)) return send(res, 400, { error: 'invalid' });
-      const r = await query('select * from submissions where lower(nickname) = lower($1) and abo4 = $2', [n, b.abo]);
-      return send(res, 200, result(r.rows[0]) || null);
+      const r = await query('select * from submissions where abo4 = $1 limit 1', [b.abo]), row = r.rows[0];
+      if (!row) return send(res, 200, null);
+      if (row.nickname.toLowerCase() !== n.toLowerCase()) return send(res, 200, { taken: true }); // รหัสนี้ถูกใช้แล้วโดยชื่ออื่น ไม่เปิดเผยคะแนน
+      return send(res, 200, result(row));
     }
     if (m === 'POST' && url === '/api/admin/login') {
       const lk = 'login:' + ip, W = 15 * 60e3;
